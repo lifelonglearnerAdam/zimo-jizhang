@@ -49,5 +49,9 @@ void main() {
     expect(rows.map((e) => e.isDuplicate), [false, false, true, false]);
     expect(rows[0].externalId, 'wechat:0001');
     expect(rows[3].index, 3);
+    expect(BillReview.canSelect(rows[2]), isFalse);
+    final uncertain = BillReview.build([item(null), item(null)], []).last;
+    expect(uncertain.isDuplicate, isTrue);
+    expect(BillReview.canSelect(uncertain), isTrue);
   });
 }

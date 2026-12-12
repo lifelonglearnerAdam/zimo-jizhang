@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../providers/category_provider.dart';
 import 'import_provider.dart';
+import 'bill_review.dart';
 
 /// 导入预览页 — 展示解析结果，允许用户调整分类后确认导入
 class ImportPreviewPage extends ConsumerStatefulWidget {
@@ -274,9 +275,16 @@ class _ImportPreviewPageState extends ConsumerState<ImportPreviewPage> {
                           color: Colors.red.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(3),
                         ),
-                        child: const Text(
-                          '重复',
-                          style: TextStyle(fontSize: 10, color: Colors.red),
+                        child: Text(
+                          entry.externalId != null
+                              ? '订单重复'
+                              : hasCategory
+                              ? '已复核'
+                              : '疑似重复',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: Colors.red,
+                          ),
                         ),
                       ),
                     ],
@@ -299,7 +307,33 @@ class _ImportPreviewPageState extends ConsumerState<ImportPreviewPage> {
           const SizedBox(width: 8),
           // 分类选择
           GestureDetector(
-            onTap: entry.isDuplicate ? null : () => _showCategoryPicker(entry),
+            onTap: !BillReview.canSelect(entry)
+                ? null
+                : () async {
+                    if (entry.isDuplicate && !hasCategory) {
+                      final distinct = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('确认是另一笔交易？'),
+                          content: const Text(
+                            '缺少订单号，日期、金额和交易信息与另一笔相同。确认是独立交易后选择分类，才会计入本次导入。',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('跳过'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('是另一笔'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (distinct != true || !mounted) return;
+                    }
+                    _showCategoryPicker(entry);
+                  },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
               decoration: BoxDecoration(
@@ -311,7 +345,10 @@ class _ImportPreviewPageState extends ConsumerState<ImportPreviewPage> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                catName ?? '选分类',
+                catName ??
+                    (entry.isDuplicate
+                        ? (entry.externalId == null ? '复核' : '跳过')
+                        : '选分类'),
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
@@ -523,7 +560,7 @@ class _ImportPreviewPageState extends ConsumerState<ImportPreviewPage> {
                   : () async {
                       final selected = state.previewEntries.where(
                         (entry) =>
-                            !entry.isDuplicate &&
+                            BillReview.canSelect(entry) &&
                             _categoryAssignments.containsKey(entry.index),
                       );
                       int total(String type) => selected

@@ -122,7 +122,7 @@ class ImportNotifier extends StateNotifier<ImportState> {
       final bills = <TransactionModel>[];
       for (final entry in state.previewEntries) {
         final categoryId = categoryAssignments[entry.index];
-        if (entry.isDuplicate || categoryId == null) continue;
+        if (!BillReview.canSelect(entry) || categoryId == null) continue;
         bills.add(
           TransactionModel(
             id: '${now.microsecondsSinceEpoch}_${entry.index}',

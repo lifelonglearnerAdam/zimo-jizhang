@@ -4,6 +4,11 @@ import 'wechat_parser.dart';
 /// Only an actual order number is conclusive. A cash purchase with the same
 /// date and price can be a second transaction. Keep ambiguous rows visible.
 class BillReview {
+  // A duplicate without a provider order number can be explicitly reviewed.
+  // Automatic categorization skips every flagged row.
+  static bool canSelect(ImportPreviewEntry row) =>
+      !row.isDuplicate || row.externalId == null;
+
   static List<ImportPreviewEntry> build(
     List<ParsedBillEntry> entries,
     Iterable<TransactionModel> ledger,
