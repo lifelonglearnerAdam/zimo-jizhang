@@ -36,17 +36,28 @@ class _ImportPreviewPageState extends ConsumerState<ImportPreviewPage> {
         title: Text('预览导入 (${entries.length}条)'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => ref.read(importProvider.notifier).reset(),
+          onPressed: state.isImporting
+              ? null
+              : () => ref.read(importProvider.notifier).reset(),
         ),
       ),
       body: Column(
         children: [
           // 统计栏
           _buildStatsBar(state, isDark),
+          if (state.error != null || state.skippedCount > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                state.error ?? '另有 ${state.skippedCount} 行未纳入预览（非收支或格式不符）。',
+              ),
+            ),
           // 筛选开关
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               children: [
                 const Text('显示全部', style: TextStyle(fontSize: 13)),
                 Switch(
@@ -62,7 +73,6 @@ class _ImportPreviewPageState extends ConsumerState<ImportPreviewPage> {
                       color: AppColors.textSecondary,
                     ),
                   ),
-                const Spacer(),
                 TextButton.icon(
                   icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
                   label: const Text('智能分类', style: TextStyle(fontSize: 12)),
@@ -501,18 +511,52 @@ class _ImportPreviewPageState extends ConsumerState<ImportPreviewPage> {
               ),
             const Spacer(),
             TextButton(
-              onPressed: () => ref.read(importProvider.notifier).reset(),
+              onPressed: state.isImporting
+                  ? null
+                  : () => ref.read(importProvider.notifier).reset(),
               child: const Text('取消'),
             ),
             const SizedBox(width: 8),
             ElevatedButton(
-              onPressed: state.isImporting
+              onPressed: state.isImporting || _categoryAssignments.isEmpty
                   ? null
-                  : () => ref
-                        .read(importProvider.notifier)
-                        .confirmImport(
-                          categoryAssignments: _categoryAssignments,
+                  : () async {
+                      final selected = state.previewEntries.where(
+                        (entry) =>
+                            !entry.isDuplicate &&
+                            _categoryAssignments.containsKey(entry.index),
+                      );
+                      int total(String type) => selected
+                          .where((e) => e.type == type)
+                          .fold<int>(0, (sum, e) => sum + e.amountFen);
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: Text('核对 ${selected.length} 笔交易'),
+                          content: Text(
+                            '收入 ¥${(total('income') / 100).toStringAsFixed(2)}\n'
+                            '支出 ¥${(total('expense') / 100).toStringAsFixed(2)}\n\n'
+                            '跳过 ${state.totalCount - selected.length} 行（含重复、未分类及未识别行）。',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('返回核对'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('写入账本'),
+                            ),
+                          ],
                         ),
+                      );
+                      if (!mounted || confirmed != true) return;
+                      await ref
+                          .read(importProvider.notifier)
+                          .confirmImport(
+                            categoryAssignments: _categoryAssignments,
+                          );
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,

@@ -20,12 +20,9 @@ class AlipayParser {
 
         if (amountStr == null || dateStr == null) continue;
 
-        final amount = double.tryParse(amountStr.trim());
-        if (amount == null) continue;
-
-        // 支付宝 "收/支"：支→expense，收→income，不计→skip
-        final isExpense = typeStr == null || typeStr.contains('支');
-        final type = isExpense ? 'expense' : 'income';
+        final amount = CsvParser.parseFen(amountStr);
+        final type = CsvParser.direction(typeStr);
+        if (amount == null || type == null) continue;
 
         // 过滤退款、充值、提现
         final desc = description ?? '';
@@ -36,7 +33,7 @@ class AlipayParser {
           ParsedBillEntry(
             date: _normalizeDate(dateStr),
             type: type,
-            amountFen: (amount * 100).round(),
+            amountFen: amount,
             description: desc,
             counterparty: counterparty ?? '',
             paymentMethod: paymentMethod ?? '支付宝',

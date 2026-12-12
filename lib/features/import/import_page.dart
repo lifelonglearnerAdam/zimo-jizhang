@@ -41,6 +41,13 @@ class ImportPage extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (state.totalCount > 0 && state.error == null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  '已入账 ${state.importedCount} 笔，跳过 ${state.skippedCount} 行。',
+                ),
+              ),
             _sectionTitle('选择账单来源'),
             const SizedBox(height: 12),
             _SourceCard(

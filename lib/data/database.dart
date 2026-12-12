@@ -543,6 +543,31 @@ class CategoryDao {
 class TransactionDao {
   final DatabaseService _db = DatabaseService.instance;
 
+  /// Recheck order IDs inside the transaction, including concurrent previews.
+  Future<int> importBills(List<TransactionModel> bills) async {
+    return commitBills(await _db.database, bills);
+  }
+
+  static Future<int> commitBills(Database db, List<TransactionModel> bills) {
+    return db.transaction((txn) async {
+      final existing = await txn.query(
+        'transactions',
+        columns: ['external_id'],
+        where: 'is_deleted = 0 AND external_id IS NOT NULL',
+      );
+      final known = existing.map((row) => row['external_id']).toSet();
+      final batch = txn.batch();
+      var count = 0;
+      for (final bill in bills) {
+        if (bill.externalId != null && !known.add(bill.externalId)) continue;
+        batch.insert('transactions', bill.toMap());
+        count++;
+      }
+      await batch.commit(noResult: true);
+      return count;
+    });
+  }
+
   Future<void> insertTransaction(TransactionModel tx) async {
     final db = await _db.database;
     await db.insert('transactions', tx.toMap());
