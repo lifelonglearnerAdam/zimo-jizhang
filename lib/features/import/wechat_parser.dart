@@ -41,14 +41,9 @@ class WechatParser {
         if (amountStr == null || dateStr == null) continue;
 
         // 微信表头可能有 "¥" 前缀
-        final cleanAmount = amountStr.replaceFirst('¥', '').trim();
-        final amount = double.tryParse(cleanAmount);
-        if (amount == null) continue;
-
-        // 微信 "收/支" 字段：支出→expense，收入→income
-        final isExpense =
-            typeStr == null || typeStr.contains('支出') || typeStr == '支';
-        final type = isExpense ? 'expense' : 'income';
+        final amount = CsvParser.parseFen(amountStr);
+        final type = CsvParser.direction(typeStr);
+        if (amount == null || type == null) continue;
 
         // 过滤微信红包和转账
         final desc = description ?? '';
@@ -58,7 +53,7 @@ class WechatParser {
           ParsedBillEntry(
             date: _normalizeDate(dateStr),
             type: type,
-            amountFen: (amount * 100).round(),
+            amountFen: amount,
             description: desc,
             counterparty: counterparty ?? '',
             paymentMethod: paymentMethod ?? '微信',

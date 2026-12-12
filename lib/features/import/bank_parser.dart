@@ -30,20 +30,9 @@ class BankParser {
 
         if (amountStr == null || dateStr == null) continue;
 
-        final cleanAmount = amountStr
-            .replaceAll(',', '')
-            .replaceAll('¥', '')
-            .trim();
-        final amount = double.tryParse(cleanAmount);
-        if (amount == null) continue;
-
-        // 银行收支方向：贷/收入，借/支出
-        final isExpense =
-            typeStr == null ||
-            typeStr.contains('支出') ||
-            typeStr.contains('借') ||
-            typeStr.contains('消费');
-        final type = isExpense ? 'expense' : 'income';
+        final amount = CsvParser.parseFen(amountStr);
+        final type = CsvParser.direction(typeStr);
+        if (amount == null || type == null) continue;
 
         final desc = description ?? '';
         // 跳过利息等非消费记录
@@ -53,7 +42,7 @@ class BankParser {
           ParsedBillEntry(
             date: _normalizeBankDate(dateStr),
             type: type,
-            amountFen: (amount * 100).round(),
+            amountFen: amount,
             description: desc,
             counterparty: counterparty ?? '',
             paymentMethod: '银行卡',

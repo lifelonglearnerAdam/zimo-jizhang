@@ -7,6 +7,7 @@ import '../../core/csv_parser.dart';
 import 'wechat_parser.dart';
 import 'alipay_parser.dart';
 import 'bank_parser.dart';
+import 'bill_review.dart';
 
 /// 导入状态
 class ImportState {
@@ -69,7 +70,8 @@ class ImportNotifier extends StateNotifier<ImportState> {
     String fileName,
     String source,
   ) async {
-    state = state.copyWith(isParsing: true, source: source, error: null);
+    if (state.isParsing || state.isImporting) return;
+    state = ImportState(isParsing: true, source: source);
 
     try {
       final csv = await CsvParser.parse(bytes, fileName: fileName);
@@ -89,52 +91,18 @@ class ImportNotifier extends StateNotifier<ImportState> {
           throw Exception('不支持的账单来源: $source');
       }
 
-      // 去重检测
-      final txDao = _ref.read(transactionDaoProvider);
-      final existingDates = <String, Set<String>>{};
-      final allExisting = await txDao.getAll(limit: 1000);
-      for (final tx in allExisting) {
-        final key =
-            '${tx.transactionDate}_${tx.amountFen}_${tx.counterparty ?? ''}';
-        existingDates.putIfAbsent(tx.transactionDate, () => {}).add(key);
+      if (entries.isEmpty) {
+        throw const FormatException('未识别出交易，请检查账单来源、表头和日期列。');
       }
-
-      // 构建预览条目
-      final previews = <ImportPreviewEntry>[];
-      final seenInFile = <String>{};
-
-      for (var i = 0; i < entries.length; i++) {
-        final e = entries[i];
-        final dupKey = '${e.date}_${e.amountFen}_${e.counterparty}';
-
-        // 文件内去重
-        if (seenInFile.contains(dupKey)) continue;
-        seenInFile.add(dupKey);
-
-        // 数据库去重
-        final isDuplicate = existingDates[e.date]?.contains(dupKey) ?? false;
-
-        previews.add(
-          ImportPreviewEntry(
-            index: i,
-            date: e.date,
-            type: e.type,
-            amountFen: e.amountFen,
-            description: e.description,
-            counterparty: e.counterparty,
-            paymentMethod: e.paymentMethod,
-            isDuplicate: isDuplicate,
-            externalId: e.externalId,
-          ),
-        );
-      }
+      final ledger = await _ref.read(transactionDaoProvider).getAll();
+      final previews = BillReview.build(entries, ledger);
 
       state = state.copyWith(
         isParsing: false,
         fileName: fileName,
         previewEntries: previews,
-        totalCount: entries.length,
-        importedCount: previews.length,
+        totalCount: csv.rows.length,
+        skippedCount: csv.rows.length - previews.length,
       );
     } catch (e) {
       state = state.copyWith(isParsing: false, error: e.toString());
@@ -145,47 +113,44 @@ class ImportNotifier extends StateNotifier<ImportState> {
   Future<void> confirmImport({
     required Map<int, int> categoryAssignments, // index -> categoryId
   }) async {
-    if (state.previewEntries.isEmpty) return;
+    if (state.isImporting || state.previewEntries.isEmpty) return;
     state = state.copyWith(isImporting: true);
 
     try {
       final txDao = _ref.read(transactionDaoProvider);
       final now = DateTime.now();
-      int imported = 0;
-      int skipped = 0;
-
+      final bills = <TransactionModel>[];
       for (final entry in state.previewEntries) {
-        if (entry.isDuplicate) {
-          skipped++;
-          continue;
-        }
-
         final categoryId = categoryAssignments[entry.index];
-        if (categoryId == null) {
-          skipped++;
-          continue;
-        }
-
-        await txDao.insertWithData(
-          id: '${now.microsecondsSinceEpoch}_${entry.index}',
-          amountFen: entry.amountFen,
-          categoryId: categoryId,
-          date: entry.date,
-          description: entry.description.isNotEmpty
-              ? entry.description
-              : entry.counterparty,
-          paymentMethod: entry.paymentMethod.isNotEmpty
-              ? entry.paymentMethod
-              : null,
-          type: entry.type,
+        if (!BillReview.canSelect(entry) || categoryId == null) continue;
+        bills.add(
+          TransactionModel(
+            id: '${now.microsecondsSinceEpoch}_${entry.index}',
+            amountFen: entry.amountFen,
+            categoryId: categoryId,
+            transactionDate: entry.date,
+            source: 'import',
+            counterparty: entry.counterparty,
+            externalId: entry.externalId,
+            createdAt: now,
+            updatedAt: now,
+            description: entry.description.isNotEmpty
+                ? entry.description
+                : entry.counterparty,
+            paymentMethod: entry.paymentMethod.isNotEmpty
+                ? entry.paymentMethod
+                : null,
+            type: entry.type,
+          ),
         );
-        imported++;
       }
-
+      if (bills.isEmpty) throw const FormatException('请先选择分类');
+      final imported = await txDao.importBills(bills);
+      _ref.invalidate(transactionDaoProvider);
       state = state.copyWith(
         isImporting: false,
         importedCount: imported,
-        skippedCount: skipped,
+        skippedCount: state.totalCount - imported,
         previewEntries: [], // 清空预览
       );
     } catch (e) {
